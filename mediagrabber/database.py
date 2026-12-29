@@ -137,18 +137,19 @@ class DataBase:
         )
         self.execute_sql(index_query)
 
-    def execute_sql(self, sql_str):
+    def execute_sql(self, sql_str, params=()):
         """
         Run a SQL statement against the database
-        :param sql_str:
+        :param sql_str: statement with ? placeholders
+        :param params: values for the placeholders
         """
         exec_result = None
 
         c = self.db_connection.cursor()
 
         try:
-            self.logger.debug("executing statement: %s", sql_str)
-            exec_result = c.execute(sql_str)
+            self.logger.debug("executing statement: %s, %s", sql_str, params)
+            exec_result = c.execute(sql_str, params)
 
             if self.simulate:
                 self.logger.debug('Simulation mode active => Rollback!')
@@ -157,7 +158,7 @@ class DataBase:
                 self.db_connection.commit()
 
         except Exception as error:
-            self.logger.error("Didn't work: %s => %s", sql_str, error, exc_info=True)
+            self.logger.error("Didn't work: %s, %s => %s", sql_str, params, error, exc_info=True)
             raise error
 
         finally:
@@ -225,12 +226,12 @@ class DataBase:
         sql = (
             'SELECT file_id FROM source '
             'WHERE '
-            "source_path = '{0}' "
+            'source_path = ? '
             'AND '
-            "source_filename = '{1}'"
-        ).format(source_path, source_filename)
+            'source_filename = ?'
+        )
 
-        db_result = self.execute_sql(sql)
+        db_result = self.execute_sql(sql, (source_path, source_filename))
         data = db_result.fetchone()
         if data is None:
             self.logger.debug('source not in db: %s', source_file_path)
@@ -254,10 +255,10 @@ class DataBase:
         sql = (
             'SELECT file_id FROM file '
             'WHERE '
-            "target_filename like '{0}%' "
-        ).format(target_file_name)
+            'target_filename like ?'
+        )
 
-        db_result = self.execute_sql(sql)
+        db_result = self.execute_sql(sql, (target_file_name + '%',))
         db_data = db_result.fetchone()
         if db_data is None:
             exif_media_file.file_id = None
@@ -284,12 +285,12 @@ class DataBase:
         sql = (
             'SELECT file_id FROM file '
             'WHERE '
-            "date_time_original = '{0}' "
+            'date_time_original = ? '
             'AND '
-            "file_type = '{1}'"
-        ).format(date_time_original, file_type)
+            'file_type = ?'
+        )
 
-        db_result = self.execute_sql(sql)
+        db_result = self.execute_sql(sql, (date_time_original, file_type))
         db_data = db_result.fetchone()
         if db_data is None:
             exif_media_file.file_id = None
@@ -318,14 +319,14 @@ class DataBase:
         sql = (
             'SELECT file_id FROM file '
             'WHERE '
-            "date_time_original = '{0}' "
+            'date_time_original = ? '
             'AND '
-            "file_type = '{1}' "
+            'file_type = ? '
             'AND '
-            "file_size = {2}"
-        ).format(date_time_original, file_type, file_size)
+            'file_size = ?'
+        )
 
-        db_result = self.execute_sql(sql)
+        db_result = self.execute_sql(sql, (date_time_original, file_type, file_size))
         db_data = db_result.fetchone()
         if db_data is None:
             exif_media_file.file_id = None
@@ -351,10 +352,10 @@ class DataBase:
         sql = (
             'SELECT file_id FROM file '
             'WHERE '
-            "file_size = {1}"
-        ).format(file_size)
+            'file_size = ?'
+        )
 
-        db_result = self.execute_sql(sql)
+        db_result = self.execute_sql(sql, (file_size,))
         db_data = db_result.fetchone()
         if db_data is None:
             self.logger.debug('file size does not match')
@@ -381,12 +382,12 @@ class DataBase:
         sql = (
             'SELECT file_id FROM file '
             'WHERE '
-            "file_type = '{0}' "
+            'file_type = ? '
             'AND '
-            "file_size = {1}"
-        ).format(file_type, file_size)
+            'file_size = ?'
+        )
 
-        db_result = self.execute_sql(sql)
+        db_result = self.execute_sql(sql, (file_type, file_size))
         db_data = db_result.fetchone()
 
         if db_data is None:
@@ -413,10 +414,10 @@ class DataBase:
         sql = (
             'SELECT file_id FROM file '
             'WHERE '
-            "file_hash_md5 = '{0}'"
-        ).format(file_hash)
+            'file_hash_md5 = ?'
+        )
 
-        db_result = self.execute_sql(sql)
+        db_result = self.execute_sql(sql, (file_hash,))
         db_data = db_result.fetchone()
         if db_data is None:
             self.logger.debug("file hash value doesn't match")
@@ -467,15 +468,24 @@ class DataBase:
         sql = (
             'SELECT file_id FROM file '
             'WHERE '
-            "target_filename = '{0}' "
-        ).format(target_filename)
+            'target_filename = ?'
+        )
 
-        db_result = self.execute_sql(sql)
+        db_result = self.execute_sql(sql, (target_filename,))
 
         if db_result.fetchone() is None:
             return True
         else:
             return False
+
+    def _insert(self, table, properties):
+        """
+        Add a record with the given properties (column name => value), all values are stored as text
+        """
+        columns = ','.join(properties.keys())
+        placeholders = ','.join('?' for _ in properties)
+        sql = 'INSERT INTO {0} ({1}) values ({2})'.format(table, columns, placeholders)
+        self.execute_sql(sql, tuple(str(v) for v in properties.values()))
 
     def add_file(self, exif_media_file: ExifMediaFile):
         """
@@ -484,17 +494,11 @@ class DataBase:
         """
         assert isinstance(exif_media_file, ExifMediaFile)
 
-        target_fields_str = ','.join(exif_media_file.file_properties.keys())
-        target_values_str = ','.join("'{0}'".format(v) for v in exif_media_file.file_properties.values())
-
-        sql = 'INSERT INTO file ({0}) values ({1})'.format(target_fields_str, target_values_str)
-        db_result = self.execute_sql(sql)
+        self._insert('file', exif_media_file.file_properties)
 
         # store file_id in emf object property
-        sql = "SELECT file_id FROM file WHERE file_hash_md5 = '{0}'".format(
-            exif_media_file.file_properties['file_hash_md5']
-        )
-        db_result = self.execute_sql(sql)
+        sql = 'SELECT file_id FROM file WHERE file_hash_md5 = ?'
+        db_result = self.execute_sql(sql, (exif_media_file.file_properties['file_hash_md5'],))
         exif_media_file.file_id = str(db_result.fetchone()[0])
 
     def update_copy_flags(self, exif_media_file: ExifMediaFile):
@@ -512,9 +516,9 @@ class DataBase:
             sql = (
                 'UPDATE file '
                 'SET copied = 1, date_copied = CURRENT_TIMESTAMP '
-                'WHERE file_id = {0}'.format(exif_media_file.file_id)
+                'WHERE file_id = ?'
             )
-            self.execute_sql(sql)
+            self.execute_sql(sql, (exif_media_file.file_id,))
         else:
             self.logger.warning("could not update copy flags: target file id is empty in emf!")
 
@@ -529,11 +533,7 @@ class DataBase:
         if exif_media_file.file_id is not None:
             exif_media_file.source_properties['file_id'] = exif_media_file.file_id
 
-            source_fields_str = ','.join(exif_media_file.source_properties.keys())
-            source_values_str = ','.join("'{0}'".format(v) for v in exif_media_file.source_properties.values())
-
-            sql = 'INSERT INTO source ({0}) values ({1})'.format(source_fields_str, source_values_str)
-            self.execute_sql(sql)
+            self._insert('source', exif_media_file.source_properties)
         else:
             self.logger.warning("could not insert source: target file id is empty in in emf!")
 
@@ -577,8 +577,8 @@ class DataBase:
         return file_list
 
     def drop_target_record(self, file_id):
-        sql = 'DELETE FROM file WHERE file_id = {0}'.format(file_id)
-        self.execute_sql(sql)
+        sql = 'DELETE FROM file WHERE file_id = ?'
+        self.execute_sql(sql, (file_id,))
 
     def get_target_path_filename(self, exif_media_file: ExifMediaFile):
         """
@@ -594,7 +594,7 @@ class DataBase:
         sql = (
             'SELECT target_path, target_filename FROM file '
             'WHERE '
-            "file_hash_md5 = '{0}'"
-        ).format(file_md5)
+            'file_hash_md5 = ?'
+        )
 
-        return self.execute_sql(sql).fetchone()
+        return self.execute_sql(sql, (file_md5,)).fetchone()
