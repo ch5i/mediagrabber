@@ -2,17 +2,13 @@
 
 The image contains mediagrabber, [ExifTool](https://exiftool.org/) and the scheduler
 [supercronic](https://github.com/aptible/supercronic). It has no built-in paths, user or schedule: you provide them
-with a compose file and a crontab.
+with a compose file and a [config file](config.md).
 
 Image: `ghcr.io/ch5i/mediagrabber:<tag>` (linux/amd64)
 
-> **⚠️ `-p` (probe) is not read-only.** It copies no files, but it records them in the index of the target. Every later
-> run then treats these files as already imported and skips them. Never probe against your real target. See
-> [Test run](#test-run).
-
-> **⚠️ The first run changes an existing target.** If the target has no index (`.mediagrabber.db`), `import` first
-> indexes the files that are already there: it **renames and moves** them into the date structure and **deletes
-> duplicates**. Start with an empty folder, or make a backup first.
+> **⚠️ An import can change an existing target.** If the target has files but no index (`.mediagrabber.db`), the files
+> are first renamed, moved and de-duplicated. Jobs in `jobs.yml` refuse to do that unless you allow it, see
+> [Target without an index](config.md#target-without-an-index). A plain command line does not ask.
 
 ## Setup
 
@@ -22,37 +18,50 @@ Image: `ghcr.io/ch5i/mediagrabber:<tag>` (linux/amd64)
    | :--- | :--- |
    | [examples/compose.yml](../examples/compose.yml) | `compose.yml` |
    | [examples/.env.example](../examples/.env.example) | `.env` |
-   | [examples/crontab.example](../examples/crontab.example) | `config/crontab` |
+   | [examples/jobs.example.yml](../examples/jobs.example.yml) | `config/jobs.yml` |
 
 2. `.env`: set `UID` and `GID` to the user who should own the imported files (`id <user>`), and set your time zone.
    This user needs read access to the sources and write access to the target.
 3. `compose.yml`: replace every `/path/to/...`. Remove the sources you don't need.
-4. `config/crontab`: adjust the jobs. Paths are the ones **inside** the container.
-5. Check the crontab, then start:
+4. `config/jobs.yml`: adjust the jobs. Paths are the ones **inside** the container. The user from step 2 must be able to
+   read the file.
+5. Check the config file, preview a job, then start:
 
    ```sh
-   docker compose run --rm --entrypoint supercronic mediagrabber -test /config/crontab
+   docker compose run --rm mediagrabber -c /config/jobs.yml --check-config
+   docker compose run --rm mediagrabber -c /config/jobs.yml -j phone -p -v
    docker compose up -d
    docker compose logs -f
    ```
 
-After changing the crontab, run `docker compose restart`.
+After changing `jobs.yml`, run `docker compose restart`. Changed settings of a job already apply to its next run, but a
+new schedule needs the restart. With an invalid file, the container does not start and the log shows the mistakes.
 
 ## How the container starts
 
 | Call | Result |
 | :--- | :--- |
-| without arguments | runs the schedule in `/config/crontab` |
+| without arguments | runs the jobs in `/config/jobs.yml` on their schedule |
 | with arguments | runs mediagrabber once with these arguments |
 
 | Mount | Purpose |
 | :--- | :--- |
-| `/config` | contains `crontab`, read-only |
+| `/config` | contains `jobs.yml`, read-only. Mount the folder, not the file: some editors replace a file when saving, and the container would keep the old one |
 | target | photo collection and index, writable |
 | sources | read-only for copy jobs, writable for jobs with `-r` (move) |
-| `/logs` | optional, if jobs redirect their output there |
+| `/logs` | optional, for jobs with a `logfile` |
 
-In the crontab, call mediagrabber as `mg`. The options are described in the [README](../README.md).
+Inside the container, the command is `mg`. The options are described in the [README](../README.md).
+
+### With a crontab instead of jobs.yml
+
+If you prefer to write the crontab yourself, mount `/config/crontab` instead of `/config/jobs.yml`:
+
+```
+15 8-22/2 * * *  mg -m import -s /data/sources/phone -t /data/target -e jpg jpeg -i @eaDir __
+```
+
+Crontabs written for v0.1.1, with `flock` in front of `mg`, keep working.
 
 ## Choosing the paths
 
@@ -60,48 +69,25 @@ The index stores the **absolute path of every source file**, but only relative p
 
 * **New setup:** use neutral paths as in the example (`/data/target`, `/data/sources/<name>`) and keep them stable.
 * **Existing index** (you already ran mediagrabber without Docker): mount every folder at the same path as on the host,
-  for example `/srv/photos` to `/srv/photos`, and use these paths in the crontab. All known files are then recognised.
+  for example `/srv/photos` to `/srv/photos`, and use these paths in the jobs. All known files are then recognised.
 
 If a source path does change, nothing is imported twice, because files are also compared by MD5 hash. The next run just
 takes longer, since it has to read every file again.
 
-## Locking
+## Manual runs
 
-Two runs must never work on the same target or the same move source at the same time. For this reason, every job in the
-crontab starts with `flock /tmp/mg.lock`. A job waits until the previous one has finished.
-
-The lock only works inside the running container. Start manual jobs there too:
+Run a job by hand in the running container:
 
 ```sh
-docker compose exec mediagrabber flock /tmp/mg.lock mg -m import -s /data/sources/phone -t /data/target -e jpg jpeg
+docker compose exec mediagrabber mg -c /config/jobs.yml -j phone
 ```
 
-`docker compose run` starts a **separate** container that does not see the lock. Run `docker compose stop` first.
+Runs that use the same folders wait for each other, see
+[Several runs at the same time](config.md#several-runs-at-the-same-time).
 
-## Test run
+Add `-p -v` to preview a job. This changes neither files nor the index.
 
-To preview an import, use a temporary target with a **copy** of the index. The real index stays untouched. Run this as
-a user who can read the index and the source:
-
-```sh
-docker compose stop                 # nobody may write to the index while it is copied
-mkdir /tmp/mg-probe
-cp /path/to/photos/.mediagrabber.db /tmp/mg-probe/     # skip this if there is no index yet
-docker compose start
-
-docker run --rm --network none --read-only --tmpfs /tmp \
-  --cap-drop ALL --security-opt no-new-privileges \
-  --user "$(id -u):$(id -g)" -e TZ=Europe/Zurich \
-  -v /path/to/phone-uploads:/data/sources/phone:ro \
-  -v /tmp/mg-probe:/data/target \
-  ghcr.io/ch5i/mediagrabber:v0.1.1 \
-  -m import -s /data/sources/phone -t /data/target -e jpg jpeg -i @eaDir __ -p -v
-
-rm -r /tmp/mg-probe
-```
-
-The source path in the container must be the same as in the real job. Only use `-m import` here: `-m index` would drop
-all records from the copy, because the files are not in the temporary target.
+> **⚠️ In v0.1.1, `-p` still wrote to the index.** Files from such a preview were never imported afterwards.
 
 ## Good to know
 
@@ -109,22 +95,18 @@ all records from the copy, because the files are not in the temporary target.
   during an import: a file is recorded in the index before it is copied. If that happened, run mediagrabber once with
   `-m index` (same target and `-e` as the import). It removes records without a file, and the next import picks the
   files up again. Like the first run, it also moves misplaced files and deletes duplicates in the target.
-* **Move jobs (`-r`)** remove folders that have become empty, including the source folder itself. Docker does not allow
-  that for a mounted folder, and the run stops with an error. Keep a file that no job imports (e.g. `.keep`) in the top
-  folder of the source.
+* **Move jobs** also delete subfolders that have become empty, but not the source folder itself.
 * **Time zone:** the oldest date found for a file is used, and that can be its modification time. `TZ` therefore
   affects file names, not just the schedule.
-* **Always pass `-e`.** Without it, no files are found.
-* **Apostrophes:** a source path that contains `'` stops the run with an SQL error. Rename the file or folder.
-* **Log files:** the container's file system is read-only. Use `-l` only with a full path such as `/logs/import.log`
-  (it is overwritten on every run). `-d` does not work.
+* **Log files:** the container's file system is read-only. Log files need a mounted folder and a full path, such as
+  `/logs/phone.log`. The option `-d` does not work.
 
 ## Building the image yourself
 
 In `compose.yml`, replace the `image:` line with:
 
 ```yaml
-    build: https://github.com/ch5i/mediagrabber.git#v0.1.1
+    build: https://github.com/ch5i/mediagrabber.git#v0.2.0
     image: mediagrabber:local
 ```
 
@@ -141,9 +123,6 @@ The [workflow](../.github/workflows/docker.yml) builds and tests the image on ev
 `master`. Pushing a tag that starts with `v` also publishes the image as `<tag>` and `latest`.
 
 ```sh
-git tag -a v0.1.1 -m "Docker packaging"
-git push origin v0.1.1
+git tag -a v0.2.0 -m "Config files"
+git push origin v0.2.0
 ```
-
-After the first release, check on GitHub that the package is public (package settings, "Change visibility"). Otherwise
-others can't pull it without logging in.

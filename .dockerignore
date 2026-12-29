@@ -2,6 +2,7 @@
 # Everything else (.git, HANDOFF.md, logs, examples, ...) stays out.
 *
 !mediagrabber/
+!requirements.txt
 !docker/entrypoint.sh
 !docker/mg
 

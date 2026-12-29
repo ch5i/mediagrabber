@@ -1,0 +1,29 @@
+# Copy to config/jobs.yml next to compose.yml.
+# All settings: https://github.com/ch5i/mediagrabber/blob/master/docs/config.md
+#
+# Put all texts in quotes. YAML would misread some of them otherwise, e.g. @eaDir or 12:35.
+
+# Used by every job that doesn't have the setting itself
+defaults:
+  target: "/data/target"
+  extensions: ["jpg", "jpeg"]
+  # Regular expressions, matched against the full path of each subfolder
+  ignore: ["@eaDir", "__"]
+
+jobs:
+  # Copy photos, every 2 hours from 08:15 to 22:15
+  phone:
+    schedule: "15 8-22/2 * * *"
+    sources: ["/data/sources/phone"]
+
+  # Move photos, daily at 12:35
+  inbox:
+    schedule: "35 12 * * *"
+    sources: ["/data/sources/inbox"]
+    remove_sources: true      # deletes the files from the source after the import
+    #logfile: "/logs/inbox.log"    # in addition to the container log, needs the /logs mount
+
+  # No schedule: only runs by hand
+  phone-videos:
+    sources: ["/data/sources/phone"]
+    extensions: ["mp4", "mov"]

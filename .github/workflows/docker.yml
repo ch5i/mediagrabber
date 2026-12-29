@@ -30,6 +30,11 @@ jobs:
             --label "org.opencontainers.image.version=${GITHUB_REF_NAME}" \
             -t mediagrabber:test .
 
+      - name: Unit tests
+        run: |
+          docker run --rm --network none -v "$PWD/tests:/tests:ro" -e MG_APP=/app/mediagrabber \
+            --entrypoint python3 mediagrabber:test -m unittest discover -s /tests -v
+
       - name: Smoke test
         run: bash docker/smoke-test.sh mediagrabber:test
 

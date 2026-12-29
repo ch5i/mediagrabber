@@ -20,6 +20,10 @@ ENV LANG=C.UTF-8 \
     PYTHONDONTWRITEBYTECODE=1 \
     HOME=/tmp
 
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --root-user-action=ignore -r /tmp/requirements.txt \
+ && rm /tmp/requirements.txt
+
 COPY mediagrabber/ /app/mediagrabber/
 COPY docker/entrypoint.sh docker/mg /usr/local/bin/
 RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/mg
