@@ -26,6 +26,34 @@ jobs:
 Put `python3 mediagrabber.py` in front, or `mg` in the Docker container. Outside Docker, config files need PyYAML:
 `pip install -r requirements.txt`.
 
+## Run a job by hand
+
+A job without `schedule` only runs when you start it yourself:
+
+```yaml
+jobs:
+  phone-videos:
+    sources: ["/data/sources/phone"]
+    target: "/data/target"
+    extensions: ["mp4", "mov"]
+```
+
+In the running Docker container, preview it first, then run it:
+
+```sh
+docker compose exec mediagrabber mg -c /config/jobs.yml -j phone-videos -p -v
+docker compose exec mediagrabber mg -c /config/jobs.yml -j phone-videos
+```
+
+Without Docker:
+
+```sh
+python3 mediagrabber.py -c jobs.yml -j phone-videos -p -v
+python3 mediagrabber.py -c jobs.yml -j phone-videos
+```
+
+Jobs with a `schedule` can be started by hand in the same way.
+
 ## Settings
 
 | Setting | Value | Default | Option |
