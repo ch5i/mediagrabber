@@ -2,12 +2,12 @@ from setuptools import setup, find_packages
 
 setup (
    name='MediaGrabber',
-   version='0.1',
+   version='0.2.0',
    packages=find_packages(),
    description='A tool to automatically collect media files into a structure based on create date',
 
    # Declare your packages' dependencies here, for eg:
-   install_requires=[],
+   install_requires=['PyYAML>=6.0'],
    dependency_links=['https://github.com/smarnach/pyexiftool'],
 
    # Fill in these to make your Egg ready for upload to

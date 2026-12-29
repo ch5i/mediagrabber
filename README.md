@@ -17,11 +17,15 @@ Option | Long | Value | Description
 -e | --extensions | *list of file extensions, separated by spaces* | list of file extensions to import to target (default: jpg)
 -i | --ignore-dirs | *list of patterns, separated by spaces* | exclude patterns to filter subdirectories which should not be imported
 -r | --remove-sources | `none` | move (instead of copy) files from source to target
--p | --probe | `none` | do no touch files - preview only
+-p | --probe | `none` | preview only, changes neither files nor the index
 -q | --quiet | `none` | no processing output to console
 -v | --verbose | `none` | output verbose processing information to console
 -l | --logfile | *(optional: logfile)* | write logfile (optional: specify logfile name)
 -d | --debug | `none` | create detailed debug logfile
+-c | --config | *config file* | use a [config file](docs/config.md) with named jobs instead of long command lines
+-j | --job | *job name* | run this job from the config file, other options override its settings
+| | --check-config | `none` | check the config file and exit
+| | --crontab | `none` | print a crontab with all scheduled jobs from the config file and exit
 
 
 ## Examples
@@ -57,12 +61,19 @@ Option | Long | Value | Description
     -e jpg jpeg
     -i @eaDir \.svn __
     ```
+* Run a job from a config file:
+    ```
+    python3 ./mediagrabber.py -c jobs.yml -j phone
+    ```
+
+## Config file
+Jobs can be defined in a YAML file, see [docs/config.md](docs/config.md). This needs PyYAML:
+`pip install -r requirements.txt`.
+
 ## Running with Docker
 A ready-made image with Python, ExifTool and a scheduler is available at `ghcr.io/ch5i/mediagrabber`. You only need a
-compose file and a crontab, see [examples](examples) for templates and [docs/docker.md](docs/docker.md) for the setup.
-
-**Note:** `-p` (probe) does not touch your files, but it does write to the index: probed files are skipped by all later
-imports. [docs/docker.md](docs/docker.md#test-run) shows how to do a safe test run.
+compose file and a config file, see [examples](examples) for templates and [docs/docker.md](docs/docker.md) for the
+setup.
 
 ## How the Code works
 When starting the tool for the first time, you would typically do this in `import` mode, specifiying

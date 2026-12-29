@@ -15,6 +15,8 @@ from timeit import default_timer as timer
 from database import DataBase
 from exifmediafile import ExifMediaFile
 from exiftool import ExifTool
+from jobconfig import ConfigError, crontab, load_jobs
+from locking import FolderLocks
 
 
 class MediaGrabber:
@@ -44,6 +46,9 @@ class MediaGrabber:
         self.ignore_subfolder_patterns = []
         self.file_extensions = []
         self.db_file = '.mediagrabber.db'
+        self.job_name = None
+        self.append_logfile = False
+        self.create_index = True
         self.location = os.path.dirname(os.path.abspath(__file__))
 
         # initialize stats
@@ -72,6 +77,15 @@ class MediaGrabber:
         # set db file
         self.db_file = os.path.join(self.target_dir, self.db_file)
 
+        # make sure no other run is using the same folders (a probe changes nothing)
+        locks = self._get_locks()
+        if not self.simulate:
+            locks.acquire()
+
+        # check before the database file is created
+        if not os.path.exists(self.db_file):
+            self._check_missing_index()
+
         # Initialize database
         self.db = DataBase(self.db_file, simulate=self.simulate)
 
@@ -80,6 +94,7 @@ class MediaGrabber:
 
         # clean up
         self.db.disconnect()
+        locks.release()
 
     def _init_stats(self):
         # set up stats counters
@@ -125,6 +140,24 @@ class MediaGrabber:
             else:
                 self.logger.debug(no_sources)
 
+    def _get_locks(self):
+        sources = self.source_dirs or []
+        if self.move:
+            return FolderLocks(exclusive=[self.target_dir] + sources)
+        return FolderLocks(exclusive=[self.target_dir], shared=sources)
+
+    def _check_missing_index(self):
+        """
+        Importing without an index first indexes the target, which moves its files and deletes duplicates. If the index
+        got lost or the target is wrong, this would reorganize a whole collection. Jobs from a config file must allow it.
+        """
+        if self.mode == 'import' and not self.create_index and self._get_file_list(self.target_dir):
+            error = ('target <' + self.target_dir + '> contains files but has no index (or an empty one). Importing would '
+                     'first rename, move and de-duplicate these files. If you want that, set "create_index: true" '
+                     'for this job - exiting...')
+            self.logger.error(error)
+            sys.exit(error)
+
     def _check_encodings(self):
         """
         Check default- and filesystem encoding and show warning if fs encoding is not 'utf-8'
@@ -150,6 +183,7 @@ class MediaGrabber:
             self.logger.info('-- importing --')
             self.logger.info('')
             if self.db.db_is_empty():
+                self._check_missing_index()
                 self._rebuild_index()
             self._import_files()
 
@@ -209,7 +243,8 @@ class MediaGrabber:
 
         file_log_formatter = logging.Formatter('%(asctime)s  %(levelname)-8s %(message)s',
                                                datefmt='%Y-%m-%d %H:%M:%S')
-        file_log_handler = logging.FileHandler(self.logfile_name, mode='w', encoding='utf-8')
+        file_log_handler = logging.FileHandler(self.logfile_name, mode='a' if self.append_logfile else 'w',
+                                               encoding='utf-8')
         file_log_handler.setLevel(logging.INFO)
         file_log_handler.setFormatter(file_log_formatter)
         self.logger.parent.addHandler(file_log_handler)
@@ -220,6 +255,8 @@ class MediaGrabber:
         """
         self.logger.info('run parameters:')
         self.logger.info('---')
+        if self.job_name:
+            self.logger.info('> job        = %s', self.job_name)
         self.logger.info('> mode       = %s', self.mode)
         self.logger.info('> sources    = %s', self.source_dirs)
         self.logger.info('> target     = %s', self.target_dir)
@@ -238,7 +275,7 @@ class MediaGrabber:
         Parse commandline arguments
         """
         parser = argparse.ArgumentParser(description='A media grabber program')
-        parser.add_argument('-m', '--mode', choices=('import', 'index', 'reset'), default='import',
+        parser.add_argument('-m', '--mode', choices=('import', 'index', 'reset'),
                             dest='mode',
                             help=(
                                 'import: import files from source dirs to target dir and index \n'
@@ -249,7 +286,7 @@ class MediaGrabber:
                             help='directories to import from (use "" for names with spaces)')
         parser.add_argument('-t', '--targetdir', dest='target_dir',
                             help='directory to import to (indexed)')
-        parser.add_argument('-e', '--extensions', nargs='+', default=['jpg'], dest='file_extensions',
+        parser.add_argument('-e', '--extensions', nargs='+', dest='file_extensions',
                             help='list of file extensions to import (default: jpg)')
         parser.add_argument('-i', '--ignore-dirs', nargs='+', dest='ignore_dirs',
                             help='dirname patterns for subdirectories which should not be imported')
@@ -265,19 +302,60 @@ class MediaGrabber:
                             help='quiet: suppress all output to console')
         parser.add_argument('-d', '--debug', action='store_true', dest='debug',
                             help='debug: write a detailed logfile for debugging')
+        parser.add_argument('-c', '--config', dest='config', metavar='FILE',
+                            help='config file with jobs (YAML)')
+        parser.add_argument('-j', '--job', dest='job', metavar='NAME',
+                            help='run this job from the config file, other options override its settings')
+        parser.add_argument('--check-config', action='store_true', dest='check_config',
+                            help='check the config file and exit')
+        parser.add_argument('--crontab', action='store_true', dest='crontab',
+                            help='print a crontab with all scheduled jobs from the config file and exit')
         args = parser.parse_args()
 
-        self.mode = args.mode
-        self.source_dirs = args.source_dirs
-        self.target_dir = args.target_dir
-        self.file_extensions = args.file_extensions
-        self.ignore_subfolder_patterns = args.ignore_dirs
-        self.move = args.move
+        job = {}
+        if args.config:
+            job = self._read_config(parser, args)
+        elif args.job or args.check_config or args.crontab:
+            parser.error('--job, --check-config and --crontab need --config')
+
+        # command line > config file > default
+        self.mode = args.mode or job.get('mode') or 'import'
+        self.source_dirs = args.source_dirs or job.get('sources')
+        self.target_dir = args.target_dir or job.get('target')
+        self.file_extensions = args.file_extensions or job.get('extensions') or ['jpg']
+        self.ignore_subfolder_patterns = args.ignore_dirs or job.get('ignore')
+        self.move = args.move or job.get('remove_sources', False)
         self.simulate = args.sim
-        self.logfile_name = args.logfile
-        self.quiet = args.quiet
-        self.verbose = args.verbose
+        self.logfile_name = args.logfile or job.get('logfile')
+        self.quiet = args.quiet or job.get('quiet', False)
+        self.verbose = args.verbose or job.get('verbose', False)
         self.debug = args.debug
+        if job:
+            self.job_name = args.job
+            self.append_logfile = args.logfile is None
+            self.create_index = job['create_index']
+
+    @staticmethod
+    def _read_config(parser, args):
+        """
+        Read the config file and return the settings of the selected job
+        """
+        try:
+            jobs = load_jobs(args.config)
+            if args.check_config:
+                print('config file is valid, jobs: ' + ', '.join(jobs))
+                sys.exit(0)
+            if args.crontab:
+                print(crontab(args.config, jobs), end='')
+                sys.exit(0)
+        except ConfigError as error:
+            sys.exit(str(error))
+
+        if not args.job:
+            parser.error('--config needs --job, --check-config or --crontab')
+        if args.job not in jobs:
+            parser.error('unknown job "{0}", available: {1}'.format(args.job, ', '.join(jobs)))
+        return jobs[args.job]
 
     @staticmethod
     def _filter_file_by_ext(the_file, filter_ext=None):
@@ -755,7 +833,15 @@ def init_loggers():
 def main():
     # override fs encoding
     init_loggers()
-    mg = MediaGrabber()
+    try:
+        mg = MediaGrabber()
+    except Exception:
+        # the console gets the traceback anyway, add it to the logfile too
+        record = logging.LogRecord(__name__, logging.ERROR, __file__, 0, 'run failed', None, sys.exc_info())
+        for handler in logging.getLogger().handlers:
+            if isinstance(handler, logging.FileHandler):
+                handler.handle(record)
+        raise
 
 
 if __name__ == "__main__":
