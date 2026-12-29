@@ -1,0 +1,11 @@
+# Allowlist: only what the Dockerfile copies gets into the build context.
+# Everything else (.git, HANDOFF.md, logs, examples, ...) stays out.
+*
+!mediagrabber/
+!docker/entrypoint.sh
+!docker/mg
+
+**/__pycache__/
+**/*.pyc
+**/*.log
+mediagrabber/test/

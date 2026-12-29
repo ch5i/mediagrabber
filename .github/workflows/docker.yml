@@ -1,0 +1,50 @@
+name: Docker image
+
+# Pull requests and pushes to master: build and test only.
+# Tags v*: build, test, then publish exactly the tested image to GHCR.
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build
+        run: |
+          docker build --pull \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME}" \
+            -t mediagrabber:test .
+
+      - name: Smoke test
+        run: bash docker/smoke-test.sh mediagrabber:test
+
+      - name: Validate example compose file
+        run: docker compose --env-file examples/.env.example -f examples/compose.yml config --quiet
+
+      - name: Publish to GHCR
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "$GITHUB_REF_NAME" latest; do
+            docker tag mediagrabber:test "$image:$tag"
+            docker push "$image:$tag"
+          done
+          docker logout ghcr.io

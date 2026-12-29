@@ -105,3 +105,6 @@ ENV/
 
 # logfiles
 .log
+
+# Claude Handoff file to claude Code
+HANDOFF.md

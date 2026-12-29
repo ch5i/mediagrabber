@@ -1,0 +1,67 @@
+# Setup guide: https://github.com/ch5i/mediagrabber/blob/master/docs/docker.md
+#
+# Replace every /path/to/... before the first start.
+# create_host_path: false makes a wrong path an error. Otherwise Docker
+# creates the missing folder on the host, owned by root.
+# (Docker Desktop ignores this setting and creates the folder anyway.)
+
+services:
+  mediagrabber:
+    image: ghcr.io/ch5i/mediagrabber:v0.1.1
+    container_name: mediagrabber
+    restart: unless-stopped
+    user: "${UID:?set UID in .env}:${GID:?set GID in .env}"
+    init: true
+    # Let a running import finish on stop. Killing it can leave files
+    # in the index that were never copied.
+    stop_grace_period: 30m
+
+    # Hardening: mediagrabber needs no network and no privileges
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+    environment:
+      TZ: "${TZ:?set TZ in .env}"
+
+    volumes:
+      # Contains the file "crontab"
+      - type: bind
+        source: ./config
+        target: /config
+        read_only: true
+        bind:
+          create_host_path: false
+
+      # Target: the photo collection, also holds the index (.mediagrabber.db)
+      - type: bind
+        source: /path/to/photos
+        target: /data/target
+        bind:
+          create_host_path: false
+
+      # Copy-only source: read-only
+      - type: bind
+        source: /path/to/phone-uploads
+        target: /data/sources/phone
+        read_only: true
+        bind:
+          create_host_path: false
+
+      # Source for jobs with -r (move): writable
+      - type: bind
+        source: /path/to/inbox
+        target: /data/sources/inbox
+        bind:
+          create_host_path: false
+
+      # Optional: log files, if the crontab redirects output to /logs
+      #- type: bind
+      #  source: ./logs
+      #  target: /logs
+      #  bind:
+      #    create_host_path: false

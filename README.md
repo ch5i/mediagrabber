@@ -57,6 +57,13 @@ Option | Long | Value | Description
     -e jpg jpeg
     -i @eaDir \.svn __
     ```
+## Running with Docker
+A ready-made image with Python, ExifTool and a scheduler is available at `ghcr.io/ch5i/mediagrabber`. You only need a
+compose file and a crontab, see [examples](examples) for templates and [docs/docker.md](docs/docker.md) for the setup.
+
+**Note:** `-p` (probe) does not touch your files, but it does write to the index: probed files are skipped by all later
+imports. [docs/docker.md](docs/docker.md#test-run) shows how to do a safe test run.
+
 ## How the Code works
 When starting the tool for the first time, you would typically do this in `import` mode, specifiying
  * the target directory
