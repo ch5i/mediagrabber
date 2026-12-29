@@ -1,7 +1,3 @@
-# These files end up in (or are mounted into) a Linux container.
-# CRLF would break the shebang lines and the crontab.
-/docker/**                 text eol=lf
-/Dockerfile                text eol=lf
-/.dockerignore             text eol=lf
-/examples/**               text eol=lf
-/.github/workflows/*.yml   text eol=lf
+# Unix line endings everywhere, also in the working copy on Windows.
+# In the container, CRLF would break scripts and config files.
+* text=auto eol=lf
