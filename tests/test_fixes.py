@@ -51,5 +51,41 @@ class ProbeTest(MediaGrabberTest):
         self.assertEqual(['.keep', 'b.jpg', 'c.jpg'], self.files(self.source))
 
 
+class DatabaseIndexTest(MediaGrabberTest):
+    INDEXES = ['idx_file_hash_md5', 'idx_unique_target_path_file', 'unique_path_filename']
+
+    def setUp(self):
+        super().setUp()
+        self.photo('a.jpg')
+        self.args = ['-m', 'import', '-s', self.source, '-t', self.target, '-e', 'jpg']
+        self.mg(*self.args)
+
+    def indexes(self):
+        return [r[0] for r in self.query("SELECT name FROM sqlite_master WHERE type = 'index'"
+                                         " AND sql IS NOT NULL ORDER BY name")]
+
+    def change(self, *statements):
+        connection = sqlite3.connect(self.db)
+        for sql in statements:
+            connection.execute(sql)
+        connection.commit()
+        connection.close()
+
+    def test_missing_indexes_are_added(self):
+        self.assertEqual(self.INDEXES, self.indexes())
+        self.change(*['DROP INDEX ' + name for name in self.INDEXES])
+        self.mg(*self.args)
+        self.assertEqual(self.INDEXES, self.indexes())
+        self.assertNotIn('adding database index', self.mg(*self.args))
+
+    def test_conflicting_records_do_not_stop_the_import(self):
+        self.change('DROP INDEX unique_path_filename',
+                    'INSERT INTO source (source_path, source_filename, file_id)'
+                    ' SELECT source_path, source_filename, file_id FROM source')
+        self.photo('b.jpg', date='2013:01:01 10:00:00')
+        self.assertIn('could not add the database index', self.mg(*self.args))
+        self.assertEqual(2, len(self.files(self.target)))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -15,6 +15,12 @@ if __name__ == "__main__":
 
 
 class DataBase:
+    INDEXES = {
+        'unique_path_filename': 'source (source_path, source_filename)',
+        'idx_unique_target_path_file': 'file (target_path, target_filename)',
+        'idx_file_hash_md5': 'file (file_hash_md5)',
+    }
+
     def __init__(self, path_to_db, logger=None, simulate=False):
         """
         :param simulate: work on a copy in memory, the database file is neither changed nor created
@@ -57,9 +63,26 @@ class DataBase:
                 if setup_db:
                     self.logger.info('setting up fresh database: %s', self.path_to_db)
                     self.setup_db()
+                else:
+                    self._add_missing_indexes()
 
             except Exception as error:
                 self.logger.error("Oops, Didn't work: %s", error)
+
+    def _add_missing_indexes(self):
+        """
+        Files from older versions can lack these indexes, which makes every lookup slow
+        """
+        sql = "SELECT name FROM sqlite_master WHERE type = 'index'"
+        existing = [row[0] for row in self.db_connection.execute(sql)]
+
+        for name, columns in self.INDEXES.items():
+            if name not in existing:
+                self.logger.info('adding database index: %s', name)
+                try:
+                    self.execute_sql('CREATE UNIQUE INDEX {0} ON {1};'.format(name, columns))
+                except sqlite3.Error:
+                    self.logger.warning('could not add the database index, continuing without it')
 
     @staticmethod
     def _connect_copy(path_to_db):
@@ -88,6 +111,7 @@ class DataBase:
             # create db structure
             self._create_table_file()
             self._create_table_source()
+            self._add_missing_indexes()
 
     def _create_table_source(self):
         """
@@ -106,12 +130,6 @@ class DataBase:
             'date_added TIMESTAMP NOT NULL DEFAULT (CURRENT_TIMESTAMP));'
         )
         self.execute_sql(structure_query)
-
-        self.logger.debug('creating indexes')
-        index_query = (
-            'CREATE UNIQUE INDEX unique_path_filename ON source (source_path, source_filename);'
-        )
-        self.execute_sql(index_query)
 
     def _create_table_file(self):
         """
@@ -139,17 +157,6 @@ class DataBase:
             'date_copied TIMESTAMP);'
         )
         self.execute_sql(structure_query)
-
-        self.logger.debug('creating indexes')
-        index_query = (
-            'CREATE UNIQUE INDEX idx_unique_target_path_file ON file (target_path, target_filename);'
-        )
-        self.execute_sql(index_query)
-
-        index_query = (
-            'CREATE UNIQUE INDEX idx_file_hash_md5 ON file (file_hash_md5);'
-        )
-        self.execute_sql(index_query)
 
     def execute_sql(self, sql_str, params=()):
         """
