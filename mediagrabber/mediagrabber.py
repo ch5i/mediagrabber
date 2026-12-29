@@ -73,7 +73,7 @@ class MediaGrabber:
         self.db_file = os.path.join(self.target_dir, self.db_file)
 
         # Initialize database
-        self.db = DataBase(self.db_file)
+        self.db = DataBase(self.db_file, simulate=self.simulate)
 
         # dispatch according to mode
         self._dispatch()
@@ -256,7 +256,7 @@ class MediaGrabber:
         parser.add_argument('-r', '--remove-sources', action='store_true', default=False, dest='move',
                             help='if this option is added, source files are moved to target (instead of copied)!')
         parser.add_argument('-p', '--probe', action='store_true', default=False, dest='sim',
-                            help='probe: do no touch files - preview only')
+                            help='probe: preview only, changes neither files nor the index')
         parser.add_argument('-l', '--logfile', nargs='?', dest='logfile', const='mediagrabber.log',
                             help='write logfile (optional: specify logfile)')
         parser.add_argument('-v', '--verbose', action='store_true', default=False, dest='verbose',

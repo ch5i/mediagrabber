@@ -4,6 +4,7 @@
 
 import logging
 import os
+import pathlib
 import re
 import sqlite3
 
@@ -14,11 +15,14 @@ if __name__ == "__main__":
 
 
 class DataBase:
-    def __init__(self, path_to_db, logger=None):
+    def __init__(self, path_to_db, logger=None, simulate=False):
+        """
+        :param simulate: work on a copy in memory, the database file is neither changed nor created
+        """
         self.logger = logger or logging.getLogger(__name__)
         self.logger.debug('Init DB')
         self.logger.debug('database: %s', path_to_db)
-        self.simulate = False
+        self.simulate = simulate
         self.path_to_db = path_to_db
         self.db_connection = None
         self.connect()
@@ -42,7 +46,10 @@ class DataBase:
                     setup_db = True
 
                 self.logger.debug('connecting db')
-                self.db_connection = sqlite3.connect(self.path_to_db)
+                if self.simulate:
+                    self.db_connection = self._connect_copy(self.path_to_db)
+                else:
+                    self.db_connection = sqlite3.connect(self.path_to_db)
 
                 # enable foreign key support
                 self.execute_sql('pragma foreign_keys = ON')
@@ -54,6 +61,20 @@ class DataBase:
             except Exception as error:
                 self.logger.error("Oops, Didn't work: %s", error)
 
+    @staticmethod
+    def _connect_copy(path_to_db):
+        """
+        Load the database into memory (empty if the file doesn't exist)
+        """
+        copy = sqlite3.connect(':memory:')
+        if os.path.exists(path_to_db):
+            original = sqlite3.connect(pathlib.Path(path_to_db).as_uri() + '?mode=ro', uri=True)
+            try:
+                original.backup(copy)
+            finally:
+                original.close()
+        return copy
+
     def disconnect(self):
         if self.db_connection:
             self.logger.debug('disconnect db')
@@ -64,16 +85,9 @@ class DataBase:
         Set up initial db structure (tables)
         """
         if self.db_connection is not None:
-            # need to switch of simulation mode temporarily off if set
-            simulate = self.simulate
-            self.simulate = False
-
             # create db structure
             self._create_table_file()
             self._create_table_source()
-
-            # restore simulation mode
-            self.simulate = simulate
 
     def _create_table_source(self):
         """
@@ -151,11 +165,7 @@ class DataBase:
             self.logger.debug("executing statement: %s, %s", sql_str, params)
             exec_result = c.execute(sql_str, params)
 
-            if self.simulate:
-                self.logger.debug('Simulation mode active => Rollback!')
-                self.db_connection.rollback()
-            else:
-                self.db_connection.commit()
+            self.db_connection.commit()
 
         except Exception as error:
             self.logger.error("Didn't work: %s, %s => %s", sql_str, params, error, exc_info=True)
