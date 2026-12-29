@@ -249,7 +249,7 @@ class MediaGrabber:
                             help='directories to import from (use "" for names with spaces)')
         parser.add_argument('-t', '--targetdir', dest='target_dir',
                             help='directory to import to (indexed)')
-        parser.add_argument('-e', '--extensions', nargs='+', default='jpg', dest='file_extensions',
+        parser.add_argument('-e', '--extensions', nargs='+', default=['jpg'], dest='file_extensions',
                             help='list of file extensions to import (default: jpg)')
         parser.add_argument('-i', '--ignore-dirs', nargs='+', dest='ignore_dirs',
                             help='dirname patterns for subdirectories which should not be imported')
@@ -699,12 +699,14 @@ class MediaGrabber:
             self._selective_logger('simulated delete of file <' + file_path + '>')
 
     def _remove_dir_if_empty(self, source_dir):
-        if not self.simulate:
+        roots = [os.path.abspath(d) for d in (self.source_dirs or []) + [self.target_dir]]
+        if not self.simulate and os.path.abspath(source_dir) not in roots:
             parent_dir = os.path.abspath(os.path.join(source_dir, os.pardir))
             if not os.listdir(source_dir):
                 os.rmdir(source_dir)
                 self._selective_logger('removed empty source directory <%s>', source_dir)
-                # recursively call again to remove empty dirs up to first non-empty parent dir
+                # recursively call again to remove empty dirs up to the first non-empty parent dir,
+                # but never the source or target directory itself
                 self._remove_dir_if_empty(parent_dir)
 
     def _reset_sources(self):

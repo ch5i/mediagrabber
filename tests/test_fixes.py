@@ -87,5 +87,25 @@ class DatabaseIndexTest(MediaGrabberTest):
         self.assertEqual(2, len(self.files(self.target)))
 
 
+class SourceFolderTest(MediaGrabberTest):
+
+    def test_move_keeps_the_source_folder(self):
+        self.photo('a.jpg')
+        self.photo('sub/b.jpg', date='2013:01:01 10:00:00')
+        self.mg('-m', 'import', '-r', '-s', self.source, '-t', self.target, '-e', 'jpg')
+        self.assertEqual(2, len(self.files(self.target)))
+        self.assertEqual([], os.listdir(self.source))
+        self.assertEqual([(2,)], self.query('SELECT count(*) FROM file WHERE copied = 1'))
+
+
+class DefaultExtensionTest(MediaGrabberTest):
+
+    def test_default_is_jpg(self):
+        self.photo('a.jpg')
+        self.photo('b.png')
+        self.mg('-s', self.source, '-t', self.target)
+        self.assertEqual([PHOTO], self.files(self.target))
+
+
 if __name__ == '__main__':
     unittest.main()
