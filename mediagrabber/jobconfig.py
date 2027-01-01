@@ -5,6 +5,8 @@ import os
 import re
 import shlex
 
+from exifmediafile import DEFAULT_FILENAME_FORMAT, check_filename_format
+
 MODES = ('import', 'index', 'reset')
 
 # key => (type, description of the type)
@@ -18,6 +20,7 @@ KEYS = {
     'target': TEXT,
     'extensions': TEXTS,
     'ignore': TEXTS,
+    'filename_format': TEXT,
     'remove_sources': SWITCH,
     'create_index': SWITCH,
     'logfile': TEXT,
@@ -29,6 +32,7 @@ JOB_DEFAULTS = {
     'mode': 'import',
     'sources': [],
     'ignore': [],
+    'filename_format': DEFAULT_FILENAME_FORMAT,
     'remove_sources': False,
     'create_index': False,
     'logfile': None,
@@ -176,6 +180,10 @@ def _check_job(where, job, errors):
             re.compile(pattern)
         except re.error as error:
             errors.append('{0}: "ignore": "{1}" is not a valid regular expression: {2}'.format(where, pattern, error))
+
+    format_error = check_filename_format(job['filename_format'])
+    if format_error:
+        errors.append('{0}: "filename_format" {1}'.format(where, format_error))
 
     # the scheduler checks the details
     if job['schedule'] and not re.fullmatch(r'[0-9A-Za-z*/,?#-]+( +[0-9A-Za-z*/,?#-]+){4}', job['schedule']):

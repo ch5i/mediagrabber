@@ -16,6 +16,7 @@ Option | Long | Value | Description
 -t | --targetdir | *target directory* | directory to import to and to store the index file
 -e | --extensions | *list of file extensions, separated by spaces* | list of file extensions to import to target (default: jpg)
 -i | --ignore-dirs | *list of patterns, separated by spaces* | exclude patterns to filter subdirectories which should not be imported
+-f | --filename-format | *strftime format* | filename format for target files without extension (default: `%Y-%m-%d %H.%M.%S`)
 -r | --remove-sources | `none` | move (instead of copy) files from source to target
 -p | --probe | `none` | preview only, changes neither files nor the index
 -q | --quiet | `none` | no processing output to console

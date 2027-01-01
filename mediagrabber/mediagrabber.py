@@ -13,7 +13,7 @@ from collections import namedtuple
 from timeit import default_timer as timer
 
 from database import DataBase
-from exifmediafile import ExifMediaFile
+from exifmediafile import DEFAULT_FILENAME_FORMAT, ExifMediaFile, check_filename_format
 from exiftool import ExifTool
 from jobconfig import ConfigError, crontab, load_jobs
 from locking import FolderLocks
@@ -45,6 +45,7 @@ class MediaGrabber:
         self.target_dir = ''
         self.ignore_subfolder_patterns = []
         self.file_extensions = []
+        self.filename_format = DEFAULT_FILENAME_FORMAT
         self.db_file = '.mediagrabber.db'
         self.job_name = None
         self.append_logfile = False
@@ -262,6 +263,7 @@ class MediaGrabber:
         self.logger.info('> target     = %s', self.target_dir)
         self.logger.info('> extensions = %s', self.file_extensions)
         self.logger.info('> ignored    = %s', self.ignore_subfolder_patterns)
+        self.logger.info('> filename   = %s', self.filename_format)
         self.logger.info('> move       = %s', self.move)
         self.logger.info('> dryrun     = %s', self.simulate)
         self.logger.info('> logfile    = %s', self.logfile_name)
@@ -290,6 +292,9 @@ class MediaGrabber:
                             help='list of file extensions to import (default: jpg)')
         parser.add_argument('-i', '--ignore-dirs', nargs='+', dest='ignore_dirs',
                             help='dirname patterns for subdirectories which should not be imported')
+        parser.add_argument('-f', '--filename-format', dest='filename_format', metavar='FORMAT',
+                            help='strftime format for target filenames without extension (default: "{0}")'
+                            .format(DEFAULT_FILENAME_FORMAT.replace('%', '%%')))
         parser.add_argument('-r', '--remove-sources', action='store_true', default=False, dest='move',
                             help='if this option is added, source files are moved to target (instead of copied)!')
         parser.add_argument('-p', '--probe', action='store_true', default=False, dest='sim',
@@ -318,12 +323,18 @@ class MediaGrabber:
         elif args.job or args.check_config or args.crontab:
             parser.error('--job, --check-config and --crontab need --config')
 
+        if args.filename_format is not None:
+            format_error = check_filename_format(args.filename_format)
+            if format_error:
+                parser.error('invalid filename format: ' + format_error)
+
         # command line > config file > default
         self.mode = args.mode or job.get('mode') or 'import'
         self.source_dirs = args.source_dirs or job.get('sources')
         self.target_dir = args.target_dir or job.get('target')
         self.file_extensions = args.file_extensions or job.get('extensions') or ['jpg']
         self.ignore_subfolder_patterns = args.ignore_dirs or job.get('ignore')
+        self.filename_format = args.filename_format or job.get('filename_format') or DEFAULT_FILENAME_FORMAT
         self.move = args.move or job.get('remove_sources', False)
         self.simulate = args.sim
         self.logfile_name = args.logfile or job.get('logfile')
@@ -580,7 +591,7 @@ class MediaGrabber:
                     self._selective_logger('file is a known source - skipping')
                 else:
                     # if not known: get file info
-                    emf = ExifMediaFile(my_file, et)
+                    emf = ExifMediaFile(my_file, et, filename_format=self.filename_format)
                     emf.parse_exif_info()
                     emf.calculate_md5()
 
