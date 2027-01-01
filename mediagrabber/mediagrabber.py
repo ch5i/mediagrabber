@@ -725,6 +725,9 @@ class MediaGrabber:
         target_path = os.path.abspath(os.path.join(self.target_dir, emf.get_target_path()))
         target = os.path.join(target_path, emf.get_target_filename())
 
+        for warning in emf.date_warnings:
+            self.logger.warning('suspicious date: <%s> => <%s>: %s', source, target, warning)
+
         # dry run?
         if not self.simulate:
             if not os.path.exists(target_path):

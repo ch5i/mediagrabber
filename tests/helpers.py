@@ -30,12 +30,14 @@ class MediaGrabberTest(unittest.TestCase):
     def path(self, *parts):
         return os.path.join(self.dir, *parts)
 
-    def photo(self, path, date='2012:08:02 12:55:31', make='Test'):
+    def photo(self, path, date='2012:08:02 12:55:31', make='Test', create_date=None):
         """Create a photo. A different `make` gives a different file with the same date."""
         path = os.path.join(self.source, path)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        result = subprocess.run(['exiftool', '-EXIF:DateTimeOriginal=' + date, '-EXIF:Make=' + make, '-o', '-', '-'],
-                                input=JPEG, stdout=subprocess.PIPE, check=True)
+        tags = ['-EXIF:DateTimeOriginal=' + date, '-EXIF:Make=' + make]
+        if create_date:
+            tags.append('-EXIF:CreateDate=' + create_date)
+        result = subprocess.run(['exiftool'] + tags + ['-o', '-', '-'], input=JPEG, stdout=subprocess.PIPE, check=True)
         with open(path, 'wb') as f:
             f.write(result.stdout)
         return path

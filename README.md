@@ -87,7 +87,14 @@ on where the file was imported from (sources) and used in later runs to speed up
 
 The file is then renamed according the creation timestamp of its content (YYYY-MM-DD HH:mm:ss) and copied/moved into the 
 target directory.
-  
+
+If a file contains several dates, the oldest one is used. Cameras with a wrong clock can still cause wrong dates, so the
+tool logs a warning (`suspicious date`) for a new file if
+ * the date taken (`DateTimeOriginal`) is more than a day in the future, or
+ * the date taken and `CreateDate` are more than a day apart.
+
+The file is imported anyway, and the warning shows where it was stored.
+
 When importing, the tool does the following:
  1. Check if the source is known (already in db?) => skip, if yes
  2. Check if the source file is already in target (name, size, md5) => add to source list, if yes

@@ -25,6 +25,7 @@ class ExifMixin:
         self._exiftool_process = exiftool_process
         self._external_et_process = False
         self.exif_data = {}
+        self.date_warnings = []  # reasons why the dates of the file look wrong
 
         # exif tags used to determine creation timestamp - the oldest date of these is considered the create date!
         self.exif_create_date_tags = [
@@ -125,8 +126,26 @@ class ExifMixin:
         :param path_to_file:
         """
         self.read_exif_tags(path_to_file)
+        self._check_dates()
         self._exif_collapse_create_dates()
         self.logger.debug('Parsed tags: %s', self.exif_data)
+
+    def _check_dates(self):
+        """
+        Collect reasons why the dates look wrong in self.date_warnings. They don't change which date is used.
+
+        A tolerance of one day avoids warnings caused by time zones
+        """
+        self.date_warnings = []
+        tolerance = datetime.timedelta(days=1)
+        taken = self._get_date_from_timestamp(self, str(self.exif_data.get('EXIF:DateTimeOriginal', ''))[:19])
+        created = self._get_date_from_timestamp(self, str(self.exif_data.get('EXIF:CreateDate', ''))[:19])
+
+        if taken and taken - datetime.datetime.now() > tolerance:
+            self.date_warnings.append('date taken ({0}) is in the future'.format(taken))
+        if taken and created and abs(taken - created) > tolerance:
+            self.date_warnings.append('date taken ({0}) and CreateDate ({1}) are more than a day apart'.format(
+                taken, created))
 
     def _exif_collapse_create_dates(self):
         """
