@@ -106,7 +106,7 @@ Add `-p -v` to preview a job. This changes neither files nor the index.
 In `compose.yml`, replace the `image:` line with:
 
 ```yaml
-    build: https://github.com/ch5i/mediagrabber.git#v0.2.0
+    build: https://github.com/ch5i/mediagrabber.git#v0.3.0
     image: mediagrabber:local
 ```
 
@@ -123,6 +123,6 @@ The [workflow](../.github/workflows/docker.yml) builds and tests the image on ev
 `master`. Pushing a tag that starts with `v` also publishes the image as `<tag>` and `latest`.
 
 ```sh
-git tag -a v0.2.0 -m "Config files"
-git push origin v0.2.0
+git tag -a v0.3.0 -m "Date warnings"
+git push origin v0.3.0
 ```

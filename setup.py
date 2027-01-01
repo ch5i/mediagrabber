@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup (
    name='MediaGrabber',
-   version='0.2.0',
+   version='0.3.0',
    packages=find_packages(),
    description='A tool to automatically collect media files into a structure based on create date',
 
