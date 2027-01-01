@@ -27,3 +27,4 @@ jobs:
   phone-videos:
     sources: ["/data/sources/phone"]
     extensions: ["mp4", "mov"]
+    #filename_format: "VID_%Y%m%d_%H%M%S"

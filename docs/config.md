@@ -62,6 +62,7 @@ Jobs with a `schedule` can be started by hand in the same way.
 | `target` | folder, required | | `-t` |
 | `extensions` | list without dots, required for `import` and `index` | | `-e` |
 | `ignore` | list of regular expressions, matched against the full path of each subfolder | none | `-i` |
+| `filename_format` | `strftime` pattern for target filenames without extension, e.g. `"IMG_%Y%m%d_%H%M%S"` | `"%Y-%m-%d %H.%M.%S"` | `-f` |
 | `remove_sources` | `true`: move the files instead of copying them | `false` | `-r` |
 | `mode` | `import`, `index` or `reset` | `import` | `-m` |
 | `schedule` | cron expression with 5 fields: minute, hour, day, month, weekday | only by hand | |

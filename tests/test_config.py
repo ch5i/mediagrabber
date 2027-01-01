@@ -47,10 +47,27 @@ class ConfigFileTest(MediaGrabberTest):
         self.assertEqual(['@eaDir', '__'], jobs['photos']['ignore'])
         self.assertEqual(['jpg'], jobs['photos']['extensions'])
         self.assertEqual('import', jobs['photos']['mode'])
+        self.assertEqual('%Y-%m-%d %H.%M.%S', jobs['photos']['filename_format'])
         self.assertFalse(jobs['photos']['remove_sources'])
         self.assertEqual(['mp4'], jobs['videos']['extensions'])
         self.assertEqual(['x'], jobs['videos']['ignore'])
         self.assertTrue(jobs['videos']['remove_sources'])
+
+    def test_filename_format_in_defaults_and_job(self):
+        jobs = self.load('''
+defaults:
+  target: "/out"
+  sources: ["/in"]
+  extensions: ["jpg"]
+  filename_format: "IMG_%Y%m%d_%H%M%S"
+jobs:
+  photos: {}
+  videos:
+    extensions: ["mp4"]
+    filename_format: "VID_%Y-%m-%d_%H-%M-%S"
+''')
+        self.assertEqual('IMG_%Y%m%d_%H%M%S', jobs['photos']['filename_format'])
+        self.assertEqual('VID_%Y-%m-%d_%H-%M-%S', jobs['videos']['filename_format'])
 
     def test_crontab_contains_only_scheduled_jobs(self):
         path = self.write("it's jobs.yml", VALID)
@@ -83,6 +100,22 @@ class ConfigFileTest(MediaGrabberTest):
         self.assert_error('"logfile" must be a full path', self.job('logfile: "a.log"'))
         self.assert_error('not a valid regular expression', self.job('ignore: ["("]'))
         self.assert_error('without "."', 'jobs:\n  a:\n    target: "/t"\n    sources: ["/s"]\n    extensions: [".jpg"]')
+        self.assert_error('"filename_format" must be a text', self.job('filename_format: 123'))
+        self.assert_error('"filename_format" must be a text', self.job('filename_format: ""'))
+        self.assert_error('"filename_format" must not be empty', self.job('filename_format: "   "'))
+        self.assert_error('"filename_format" must not start or end with spaces', self.job('filename_format: " %Y"'))
+        self.assert_error('incomplete "%"', self.job('filename_format: "%Y-%"'))
+        self.assert_error('unknown directive "%Q"', self.job('filename_format: "%Y_%Q"'))
+        self.assert_error('unknown directive "%P"', self.job('filename_format: "%Y_%P"'))
+        self.assert_error('at least one date or time directive', self.job('filename_format: "static_name"'))
+        self.assert_error('at least one date or time directive', self.job('filename_format: "IMG_%%"'))
+        self.assert_error('without path separators', self.job('filename_format: "%Y/%m/%d"'))
+        self.assert_error('without path separators', self.job('filename_format: "%Y\\\\%m"'))
+        self.assert_error('without path separators', self.job('filename_format: "%D"'))
+        self.assert_error('control characters', self.job('filename_format: "%Y\\n%m"'))
+        self.assert_error('unknown directive "%n"', self.job('filename_format: "%Y%n%m"'))
+        self.assert_error('leading or trailing spaces', self.job('filename_format: "%e_%m_%Y"'))
+        self.assert_error('start or end with "."', self.job('filename_format: ".%Y%m%d"'))
 
     def test_all_errors_are_reported(self):
         text = 'jobs:\n  a:\n    mode: "import"\n  b:\n    target: "t"\n    mode: "index"\n    extensions: ["jpg"]'
@@ -134,6 +167,50 @@ jobs:
         self.assertEqual([], os.listdir(self.target))
         self.mg('-c', config, '-j', 'photos', '-t', self.path('other'), '-e', 'png')
         self.assertEqual([PHOTO.replace('.jpg', '.png')], self.files(self.path('other')))
+
+    def test_custom_filename_format_per_job_and_cli_override(self):
+        self.photo('a.JPG', make='One')
+        self.photo('b.jpg', make='Two')
+        config = self.config('filename_format: "IMG_%Y%m%d_%H%M%S"')
+        self.mg('-c', config, '-j', 'photos')
+        expected = [
+            '2012/2012-08/2012-08-02/IMG_20120802_125531-1.jpg',
+            '2012/2012-08/2012-08-02/IMG_20120802_125531.jpg',
+        ]
+        self.assertEqual(expected, self.files(self.target))
+
+        # Rebuilding the index from scratch preserves existing counter filenames and never deletes them
+        os.remove(self.db)
+        self.mg('-m', 'index', '-t', self.target, '-e', 'jpg', '-f', 'IMG_%Y%m%d_%H%M%S')
+        self.assertEqual(expected, self.files(self.target))
+
+        # Command-line -f overrides the job's filename_format
+        os.mkdir(self.path('override'))
+        self.mg('-c', config, '-j', 'photos', '-t', self.path('override'), '-f', 'CLI_%Y-%m-%d_%H%M%S')
+        self.assertEqual([
+            '2012/2012-08/2012-08-02/CLI_2012-08-02_125531-1.jpg',
+            '2012/2012-08/2012-08-02/CLI_2012-08-02_125531.jpg',
+        ], self.files(self.path('override')))
+
+    def test_cli_filename_format_validation_and_cross_day_uniqueness(self):
+        for invalid in ('', 'static', '%Y/%m', '%Y_%P'):
+            self.mg('-s', self.source, '-t', self.target, '-f', invalid, code=2)
+
+        self.photo('day1.jpg', date='2012:08:02 12:55:31', make='One')
+        self.photo('day2_a.jpg', date='2012:08:03 12:55:31', make='Two')
+        self.photo('day2_b.jpg', date='2012:08:03 12:55:31', make='Three')
+        self.mg('-s', self.source, '-t', self.target, '-f', '%H.%M.%S')
+        expected = [
+            '2012/2012-08/2012-08-02/12.55.31.jpg',
+            '2012/2012-08/2012-08-03/12.55.31-1.jpg',
+            '2012/2012-08/2012-08-03/12.55.31.jpg',
+        ]
+        self.assertEqual(expected, self.files(self.target))
+
+        # Rebuilding the index without a database must not rename files across different days
+        os.remove(self.db)
+        self.mg('-m', 'index', '-t', self.target, '-e', 'jpg', '-f', '%H.%M.%S')
+        self.assertEqual(expected, self.files(self.target))
 
     def test_crash_is_written_to_logfile(self):
         self.photo('a.jpg')

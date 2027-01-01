@@ -450,6 +450,7 @@ class DataBase:
         Modify target filename to make it unique if it already exists with different content
         :param exif_media_file: 
         """
+        target_path = exif_media_file.get_target_path()
         base_target_filename = exif_media_file.get_base_target_filename()
         target_file_extension = exif_media_file.file_properties['file_type'].lower()
         target_filename = exif_media_file.file_properties['target_filename']
@@ -460,7 +461,7 @@ class DataBase:
 
         # regex match - timestamp + "-" + counter
         # 'YYYY-mm-dd HH.mm.ss-1.jpg'
-        filename_pattern = re.escape(base_target_filename) + r'-\d{1,3}\.' + re.escape(target_file_extension)
+        filename_pattern = re.escape(base_target_filename) + r'-\d+\.' + re.escape(target_file_extension) + r'$'
         if re.match(filename_pattern, str(source_filename)):
             target_filename = source_filename
             self.logger.debug('match with counter identified')
@@ -468,7 +469,7 @@ class DataBase:
         self.logger.debug('de-duplicating filename for: ' + source_filename)
 
         counter = 1
-        while not self._is_unique_target_filename(target_filename):
+        while not self._is_unique_target_filename(target_filename, target_path):
             self.logger.info('filename <' + target_filename + '> already exists - adding counter')
             target_filename = base_target_filename + '-' + str(counter) + '.' + target_file_extension
             counter += 1
@@ -476,19 +477,31 @@ class DataBase:
             exif_media_file.file_properties['target_filename'] = target_filename
         self.logger.debug('filename after de-duplication: ' + target_filename)
 
-    def _is_unique_target_filename(self, target_filename):
+    def _is_unique_target_filename(self, target_filename, target_path=None):
         """
         Check if target filename exists in db (i.e. is not unique)
         :param target_filename:
+        :param target_path:
         :return:
         """
-        sql = (
-            'SELECT file_id FROM file '
-            'WHERE '
-            'target_filename = ?'
-        )
+        if target_path is None:
+            sql = (
+                'SELECT file_id FROM file '
+                'WHERE '
+                'target_filename = ?'
+            )
+            params = (target_filename,)
+        else:
+            sql = (
+                'SELECT file_id FROM file '
+                'WHERE '
+                'target_path = ? '
+                'AND '
+                'target_filename = ?'
+            )
+            params = (target_path, target_filename)
 
-        db_result = self.execute_sql(sql, (target_filename,))
+        db_result = self.execute_sql(sql, params)
 
         if db_result.fetchone() is None:
             return True
